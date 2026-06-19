@@ -3,18 +3,38 @@ using UnityEngine.InputSystem;
 
 public class MoveByMouseScript : MonoBehaviour
 {
-    [SerializeField]
-    private Camera mainCamera;
+    [SerializeField] private Camera mainCamera;
+    [SerializeField] private float minX = -1.35f;
+    [SerializeField] private float maxX = 1.35f;
+    [SerializeField] private float minZ = -5.2f;
+    [SerializeField] private float maxZ = -4f;
+    [SerializeField] private float maxMoveSpeed = 14f;
 
     private InputAction moveAction;
     private InputAction clickAction;
+    private Rigidbody paddleBody;
+    private Vector3 targetPosition;
+    private bool hasTargetPosition;
 
     private void Awake()
     {
-        // Action pour la position de la souris
         moveAction = new InputAction(type: InputActionType.Value, binding: "<Mouse>/position", expectedControlType: "Vector2");
-        // Action pour le clic gauche
         clickAction = new InputAction(type: InputActionType.Button, binding: "<Mouse>/leftButton");
+
+        if (mainCamera == null)
+            mainCamera = Camera.main;
+
+        paddleBody = GetComponent<Rigidbody>();
+        if (paddleBody != null)
+        {
+            paddleBody.useGravity = false;
+            paddleBody.isKinematic = true;
+            paddleBody.interpolation = RigidbodyInterpolation.Interpolate;
+            paddleBody.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        }
+
+        targetPosition = transform.position;
+        hasTargetPosition = true;
     }
 
     private void OnEnable()
@@ -31,26 +51,40 @@ public class MoveByMouseScript : MonoBehaviour
 
     private void Update()
     {
-        // Si le clic gauche est enfoncé
-        if (clickAction.IsPressed())
-        {
-            Vector2 mouseScreenPosition = moveAction.ReadValue<Vector2>();
-            Vector3 worldPosition = GetWorldPosition(mouseScreenPosition);
-            Vector3 newPosition = new Vector3(worldPosition.x, transform.position.y, worldPosition.y);
-            transform.position = newPosition;
-            // garder la raquette près du bord de la table
-            if (transform.position.z > -4)
-                transform.position = new Vector3(transform.position.x, transform.position.y, -4);
-        }
+        if (!clickAction.IsPressed())
+            return;
+
+        Vector2 mouseScreenPosition = moveAction.ReadValue<Vector2>();
+        Vector3 worldPosition = GetWorldPosition(mouseScreenPosition);
+        targetPosition = new Vector3(
+            Mathf.Clamp(worldPosition.x, minX, maxX),
+            transform.position.y,
+            Mathf.Clamp(worldPosition.y, minZ, maxZ)
+        );
+        hasTargetPosition = true;
+    }
+
+    private void FixedUpdate()
+    {
+        if (!hasTargetPosition)
+            return;
+
+        Vector3 nextPosition = Vector3.MoveTowards(transform.position, targetPosition, maxMoveSpeed * Time.fixedDeltaTime);
+        if (paddleBody != null)
+            paddleBody.MovePosition(nextPosition);
+        else
+            transform.position = nextPosition;
     }
 
     private Vector3 GetWorldPosition(Vector2 screenPosition)
     {
-        // On place la position Z à une distance fixe pour éviter les problèmes de profondeur
+        if (mainCamera == null)
+            return transform.position;
+
         Vector3 mouseWorldPos = mainCamera.ScreenToWorldPoint(
             new Vector3(screenPosition.x, screenPosition.y, mainCamera.nearClipPlane + 10f)
         );
-        mouseWorldPos = new Vector3( mouseWorldPos.x / 4 , -4 +  (mouseWorldPos.y/4) , mouseWorldPos.z);
-        return mouseWorldPos;
+
+        return new Vector3(mouseWorldPos.x / 4f, -4f + mouseWorldPos.y / 4f, mouseWorldPos.z);
     }
 }
