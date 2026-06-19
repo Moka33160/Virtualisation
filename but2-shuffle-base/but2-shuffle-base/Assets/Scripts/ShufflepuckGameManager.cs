@@ -41,17 +41,13 @@ public class ShufflepuckGameManager : MonoBehaviour
     private TextMeshProUGUI scoreText;
     private TextMeshProUGUI messageText;
     private TMP_FontAsset styleFontAsset;
-    private Sprite panelSprite;
-    private Sprite buttonEasySprite;
-    private Sprite buttonMediumSprite;
-    private Sprite buttonHardSprite;
     private Sprite scoreBarSprite;
-    private Sprite gamepadIcon;
-    private Sprite joystickIcon;
-    private Sprite warningIcon;
+    private CollisionScript puckCollision;
     private bool matchStarted;
     private bool matchFinished;
     private float resetTimer;
+    private int nextServeDirection = 1;
+    private float currentServeSpeed;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
@@ -98,9 +94,10 @@ public class ShufflepuckGameManager : MonoBehaviour
 
         if (resetTimer > 0f)
         {
+            HoldPuckAtCenter();
             resetTimer -= Time.deltaTime;
             if (resetTimer <= 0f)
-                Serve(aiScore > playerScore ? -1 : 1);
+                Serve(nextServeDirection);
 
             return;
         }
@@ -125,6 +122,7 @@ public class ShufflepuckGameManager : MonoBehaviour
             menuPanel.SetActive(false);
 
         ConfigureAi();
+        ConfigurePuckPhysicsForDifficulty();
         SetMatchActive(true);
         UpdateScore();
         UpdateMessage("Adversaire: " + GetOpponentName(currentDifficulty));
@@ -155,6 +153,8 @@ public class ShufflepuckGameManager : MonoBehaviour
 
         if (puckBody == null && puck != null)
             puckBody = puck.GetComponent<Rigidbody>();
+        if (puckCollision == null && puck != null)
+            puckCollision = puck.GetComponent<CollisionScript>();
 
         if (playerPaddle == null)
         {
@@ -210,6 +210,31 @@ public class ShufflepuckGameManager : MonoBehaviour
             aiController.Configure(puck, currentDifficulty, tableHalfWidth, aiPaddleZ);
     }
 
+    private void ConfigurePuckPhysicsForDifficulty()
+    {
+        if (puckCollision == null && puck != null)
+            puckCollision = puck.GetComponent<CollisionScript>();
+
+        switch (currentDifficulty)
+        {
+            case Difficulty.Facile:
+                currentServeSpeed = 5.3f;
+                puckCollision?.ConfigurePhysics(6.8f, 10.2f, 0.22f, 1.08f);
+                break;
+            case Difficulty.Moyen:
+                currentServeSpeed = 6.2f;
+                puckCollision?.ConfigurePhysics(8.0f, 12.8f, 0.36f, 1.12f);
+                break;
+            default:
+                currentServeSpeed = 7.2f;
+                puckCollision?.ConfigurePhysics(9.2f, 15.5f, 0.52f, 1.16f);
+                break;
+        }
+
+        if (currentServeSpeed <= 0f)
+            currentServeSpeed = serveSpeed;
+    }
+
     private void ConfigurePhysicsObjects()
     {
         if (puckBody != null)
@@ -241,14 +266,7 @@ public class ShufflepuckGameManager : MonoBehaviour
 
     private void LoadStyleAssets()
     {
-        panelSprite = LoadSprite("ShufflepuckStyle/UI/panel_glass_screws");
-        buttonEasySprite = LoadSprite("ShufflepuckStyle/UI/button_green");
-        buttonMediumSprite = LoadSprite("ShufflepuckStyle/UI/button_yellow");
-        buttonHardSprite = LoadSprite("ShufflepuckStyle/UI/button_red");
         scoreBarSprite = LoadSprite("ShufflepuckStyle/UI/bar_blue_gloss");
-        gamepadIcon = LoadSprite("ShufflepuckStyle/Icons/gamepad");
-        joystickIcon = LoadSprite("ShufflepuckStyle/Icons/joystick");
-        warningIcon = LoadSprite("ShufflepuckStyle/Icons/exclamation");
 
         Font styleFont = Resources.Load<Font>("ShufflepuckStyle/Fonts/Kenney Future");
         if (styleFont != null)
@@ -388,8 +406,8 @@ public class ShufflepuckGameManager : MonoBehaviour
         menuPanel = new GameObject("Menu Difficultes");
         menuPanel.transform.SetParent(parent, false);
 
-        Image panelImage = menuPanel.AddComponent<Image>();
-        panelImage.color = new Color(0.01f, 0.015f, 0.025f, 0.92f);
+        Image background = menuPanel.AddComponent<Image>();
+        background.color = new Color(0.04f, 0.07f, 0.11f, 0.95f);
 
         RectTransform panelRect = menuPanel.GetComponent<RectTransform>();
         panelRect.anchorMin = Vector2.zero;
@@ -397,55 +415,54 @@ public class ShufflepuckGameManager : MonoBehaviour
         panelRect.offsetMin = Vector2.zero;
         panelRect.offsetMax = Vector2.zero;
 
-        CreateScanline(menuPanel.transform, new Vector2(0f, 205f), new Vector2(720f, 3f), new Color(0.1f, 0.85f, 1f, 0.75f));
-        CreateScanline(menuPanel.transform, new Vector2(0f, -230f), new Vector2(720f, 3f), new Color(1f, 0.18f, 0.12f, 0.7f));
+        CreateScanline(menuPanel.transform, new Vector2(0f, 198f), new Vector2(460f, 4f), new Color(0.12f, 0.82f, 0.95f, 0.95f));
+        CreateScanline(menuPanel.transform, new Vector2(0f, -210f), new Vector2(460f, 4f), new Color(1f, 0.43f, 0.28f, 0.95f));
 
-        GameObject panelFrame = CreateImage("Panneau Central", menuPanel.transform, panelSprite, new Color(0.02f, 0.08f, 0.14f, 0.88f));
+        GameObject panelFrame = CreateImage("Panneau Central", menuPanel.transform, null, new Color(0.08f, 0.12f, 0.18f, 0.96f));
         RectTransform frameRect = panelFrame.GetComponent<RectTransform>();
         frameRect.anchorMin = new Vector2(0.5f, 0.5f);
         frameRect.anchorMax = new Vector2(0.5f, 0.5f);
         frameRect.pivot = new Vector2(0.5f, 0.5f);
-        frameRect.anchoredPosition = new Vector2(0f, -22f);
-        frameRect.sizeDelta = new Vector2(600f, 450f);
+        frameRect.anchoredPosition = new Vector2(0f, -8f);
+        frameRect.sizeDelta = new Vector2(500f, 430f);
 
-        TextMeshProUGUI title = CreateText("Titre", menuPanel.transform, "Shufflepuck Cafe 3D", 48, TextAlignmentOptions.Center);
+        TextMeshProUGUI title = CreateText("Titre", menuPanel.transform, "Shufflepuck 3D", 44, TextAlignmentOptions.Center);
         RectTransform titleRect = title.GetComponent<RectTransform>();
         titleRect.anchorMin = new Vector2(0.5f, 0.5f);
         titleRect.anchorMax = new Vector2(0.5f, 0.5f);
         titleRect.pivot = new Vector2(0.5f, 0.5f);
         titleRect.anchoredPosition = new Vector2(0f, 130f);
-        titleRect.sizeDelta = new Vector2(760f, 70f);
+        titleRect.sizeDelta = new Vector2(460f, 64f);
 
-        TextMeshProUGUI subtitle = CreateText("SousTitre", menuPanel.transform, "Choisis ton adversaire", 26, TextAlignmentOptions.Center);
+        TextMeshProUGUI subtitle = CreateText("SousTitre", menuPanel.transform, "Choisis la difficulte", 22, TextAlignmentOptions.Center);
         RectTransform subtitleRect = subtitle.GetComponent<RectTransform>();
         subtitleRect.anchorMin = new Vector2(0.5f, 0.5f);
         subtitleRect.anchorMax = new Vector2(0.5f, 0.5f);
         subtitleRect.pivot = new Vector2(0.5f, 0.5f);
-        subtitleRect.anchoredPosition = new Vector2(0f, 70f);
-        subtitleRect.sizeDelta = new Vector2(620f, 48f);
+        subtitleRect.anchoredPosition = new Vector2(0f, 82f);
+        subtitleRect.sizeDelta = new Vector2(420f, 42f);
 
-        CreateDifficultyButton(menuPanel.transform, "Facile", "IA Debutante", new Vector2(0f, 0f), Difficulty.Facile, buttonEasySprite, gamepadIcon);
-        CreateDifficultyButton(menuPanel.transform, "Moyen", "IA Reactive", new Vector2(0f, -82f), Difficulty.Moyen, buttonMediumSprite, joystickIcon);
-        CreateDifficultyButton(menuPanel.transform, "Difficile", "IA Experte", new Vector2(0f, -164f), Difficulty.Difficile, buttonHardSprite, warningIcon);
+        CreateDifficultyButton(menuPanel.transform, "Facile", "IA Debutante", new Vector2(0f, 18f), Difficulty.Facile);
+        CreateDifficultyButton(menuPanel.transform, "Moyen", "IA Reactive", new Vector2(0f, -62f), Difficulty.Moyen);
+        CreateDifficultyButton(menuPanel.transform, "Difficile", "IA Experte", new Vector2(0f, -142f), Difficulty.Difficile);
 
         TextMeshProUGUI footer = CreateText("Objectif", menuPanel.transform, "Premier a 3 points", 20, TextAlignmentOptions.Center);
         RectTransform footerRect = footer.GetComponent<RectTransform>();
         footerRect.anchorMin = new Vector2(0.5f, 0.5f);
         footerRect.anchorMax = new Vector2(0.5f, 0.5f);
         footerRect.pivot = new Vector2(0.5f, 0.5f);
-        footerRect.anchoredPosition = new Vector2(0f, -222f);
-        footerRect.sizeDelta = new Vector2(420f, 38f);
+        footerRect.anchoredPosition = new Vector2(0f, -200f);
+        footerRect.sizeDelta = new Vector2(360f, 36f);
     }
 
-    private void CreateDifficultyButton(Transform parent, string label, string opponent, Vector2 position, Difficulty difficulty, Sprite background, Sprite icon)
+    private void CreateDifficultyButton(Transform parent, string label, string opponent, Vector2 position, Difficulty difficulty)
     {
         GameObject buttonObject = new GameObject(label);
         buttonObject.transform.SetParent(parent, false);
 
         Image image = buttonObject.AddComponent<Image>();
-        image.sprite = background;
         image.type = Image.Type.Simple;
-        image.color = background != null ? Color.white : GetDifficultyColor(difficulty);
+        image.color = GetDifficultyColor(difficulty);
 
         Button button = buttonObject.AddComponent<Button>();
         button.targetGraphic = image;
@@ -453,8 +470,8 @@ public class ShufflepuckGameManager : MonoBehaviour
 
         ColorBlock colors = button.colors;
         colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1f, 1f, 1f, 0.82f);
-        colors.pressedColor = new Color(0.65f, 0.9f, 1f, 0.9f);
+        colors.highlightedColor = new Color(1f, 1f, 1f, 0.86f);
+        colors.pressedColor = new Color(0.8f, 0.9f, 1f, 0.95f);
         colors.selectedColor = Color.white;
         button.colors = colors;
 
@@ -463,26 +480,15 @@ public class ShufflepuckGameManager : MonoBehaviour
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 0.5f);
         rect.anchoredPosition = position;
-        rect.sizeDelta = new Vector2(390f, 64f);
+        rect.sizeDelta = new Vector2(350f, 58f);
 
-        if (icon != null)
-        {
-            GameObject iconObject = CreateImage("Icone", buttonObject.transform, icon, Color.white);
-            RectTransform iconRect = iconObject.GetComponent<RectTransform>();
-            iconRect.anchorMin = new Vector2(0f, 0.5f);
-            iconRect.anchorMax = new Vector2(0f, 0.5f);
-            iconRect.pivot = new Vector2(0f, 0.5f);
-            iconRect.anchoredPosition = new Vector2(28f, 0f);
-            iconRect.sizeDelta = new Vector2(34f, 34f);
-        }
-
-        TextMeshProUGUI text = CreateText("Texte", buttonObject.transform, label + "  " + opponent, 23, TextAlignmentOptions.Center);
+        TextMeshProUGUI text = CreateText("Texte", buttonObject.transform, label + "  -  " + opponent, 22, TextAlignmentOptions.Center);
         text.color = Color.white;
         RectTransform textRect = text.GetComponent<RectTransform>();
         textRect.anchorMin = Vector2.zero;
         textRect.anchorMax = Vector2.one;
-        textRect.offsetMin = new Vector2(64f, 0f);
-        textRect.offsetMax = new Vector2(-18f, 0f);
+        textRect.offsetMin = new Vector2(14f, 0f);
+        textRect.offsetMax = new Vector2(-14f, 0f);
     }
 
     private Color GetDifficultyColor(Difficulty difficulty)
@@ -490,11 +496,11 @@ public class ShufflepuckGameManager : MonoBehaviour
         switch (difficulty)
         {
             case Difficulty.Facile:
-                return new Color(0.08f, 0.75f, 0.45f, 0.95f);
+                return new Color(0.08f, 0.72f, 0.48f, 1f);
             case Difficulty.Moyen:
-                return new Color(0.9f, 0.7f, 0.08f, 0.95f);
+                return new Color(0.95f, 0.58f, 0.16f, 1f);
             default:
-                return new Color(0.9f, 0.15f, 0.12f, 0.95f);
+                return new Color(0.88f, 0.18f, 0.28f, 1f);
         }
     }
 
@@ -543,6 +549,9 @@ public class ShufflepuckGameManager : MonoBehaviour
 
     private void ScorePoint(bool playerPoint)
     {
+        if (resetTimer > 0f)
+            return;
+
         if (playerPoint)
             playerScore++;
         else
@@ -558,8 +567,9 @@ public class ShufflepuckGameManager : MonoBehaviour
 
         ShufflepuckAudioManager.Instance?.PlayPoint();
         UpdateMessage(playerPoint ? "Point joueur" : "Point IA");
-        ResetPuck();
+        nextServeDirection = playerPoint ? -1 : 1;
         resetTimer = 1.1f;
+        HoldPuckAtCenter();
     }
 
     private void EndMatch(bool playerWon)
@@ -578,8 +588,16 @@ public class ShufflepuckGameManager : MonoBehaviour
     private void Serve(int direction)
     {
         ResetPuck();
+        puckCollision?.ResetSpeed();
+
+        if (puckBody != null)
+        {
+            puckBody.isKinematic = false;
+            puckBody.WakeUp();
+        }
+
         Vector3 directionVector = new Vector3(Random.Range(-0.35f, 0.35f), 0f, direction).normalized;
-        SetPuckVelocity(directionVector * serveSpeed);
+        SetPuckVelocity(directionVector * currentServeSpeed);
         ShufflepuckAudioManager.Instance?.PlayServe();
     }
 
@@ -591,6 +609,35 @@ public class ShufflepuckGameManager : MonoBehaviour
         puck.position = new Vector3(0f, puckY, 0f);
         puck.rotation = Quaternion.identity;
         SetPuckVelocity(Vector3.zero);
+
+        if (puckBody != null)
+        {
+            puckBody.position = puck.position;
+            puckBody.rotation = puck.rotation;
+        }
+
+        Physics.SyncTransforms();
+    }
+
+    private void HoldPuckAtCenter()
+    {
+        if (puck == null)
+            return;
+
+        Vector3 centerPosition = new Vector3(0f, puckY, 0f);
+        puck.position = centerPosition;
+        puck.rotation = Quaternion.identity;
+
+        if (puckBody != null)
+        {
+            puckBody.isKinematic = true;
+            puckBody.position = centerPosition;
+            puckBody.rotation = Quaternion.identity;
+            puckBody.linearVelocity = Vector3.zero;
+            puckBody.angularVelocity = Vector3.zero;
+        }
+
+        Physics.SyncTransforms();
     }
 
     private void SetPuckVelocity(Vector3 velocity)
